@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#050505">
+    <title>Quantum Mobile Engine v11.0</title>
+    <style>
+        /* ==========================================================================
+           QUANTUM CORE - MOBILE RESPONSIVE
+           ========================================================================== */
+        
+        :root {
+            --q-dark: #050505;
+            --q-primary: #6366f1;
+            
+            /* Responsive Variables */
+            --card-w: 360px;
+            --card-h: 230px;
+            --hud-bottom: 30px;
+        }
+
+        /* MOBILE OVERRIDES */
+        @media (max-width: 768px) {
+            :root {
+                --card-w: 80vw; /* Cards scale to screen width */
+                --card-h: 50vw; /* Maintain aspect ratio roughly */
+                --hud-bottom: 20px;
+            }
+        }
+
+        *, *::before, *::after { 
+            margin: 0; padding: 0; box-sizing: border-box; 
+            -webkit-tap-highlight-color: transparent;
+            touch-action: none; /* CRITICAL: Disables browser zooming/panning */
+        }
+
+        body {
+            width: 100vw; height: 100vh;
+            overflow: hidden;
+            background-color: var(--q-dark);
+            background-image: 
+                radial-gradient(circle at 15% 50%, rgba(99, 102, 241, 0.15), transparent 25%),
+                radial-gradient(circle at 85% 30%, rgba(217, 70, 239, 0.15), transparent 25%);
+            font-family: 'SF Pro Display', 'Inter', system-ui, sans-serif;
+            user-select: none;
+            perspective: 2000px;
+        }
+
+        /* CANVAS LAYERS */
+        #render-layer-bg { position: fixed; top: 0; left: 0; z-index: 0; pointer-events: none; }
+        #physics-container { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; }
+
+        /* ==========================================================================
+           COMPONENT: THE QUANTUM CARD
+           ========================================================================== */
+        .q-entity-card {
+            position: absolute;
+            top: 0; left: 0;
+            width: var(--card-w);
+            height: var(--card-h);
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.01));
+            backdrop-filter: blur(20px) saturate(160%);
+            -webkit-backdrop-filter: blur(20px) saturate(160%);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-top: 1px solid rgba(255, 255, 255, 0.4);
+            border-radius: 24px;
+            transform-style: preserve-3d;
+            will-change: transform;
+            box-shadow: 0 20px 50px -10px rgba(0, 0, 0, 0.5);
+            display: flex; flex-direction: column; justify-content: space-between;
+            padding: 24px; color: white;
+        }
+
+        /* Visual FX */
+        .q-glare {
+            position: absolute; inset: 0; border-radius: 24px;
+            background: radial-gradient(800px circle at var(--mouse-x) var(--mouse-y), rgba(255, 255, 255, 0.3), transparent 40%);
+            opacity: 0; transition: opacity 0.2s; pointer-events: none; mix-blend-mode: overlay;
+        }
+        /* Always show glare slightly on mobile for visual cue */
+        @media (hover: none) { .q-glare { opacity: 0.3; } }
+        @media (hover: hover) { .q-entity-card:hover .q-glare { opacity: 1; } }
+
+        .q-hologram {
+            position: absolute; inset: 0; border-radius: 24px;
+            background: linear-gradient(115deg, transparent 40%, rgba(0,255,255,0.4) 45%, rgba(255,0,255,0.4) 50%, transparent 55%);
+            background-size: 250% 250%; opacity: 0.3; mix-blend-mode: color-dodge; pointer-events: none;
+            animation: holo-drift 6s ease infinite;
+        }
+        @keyframes holo-drift { 0% { background-position: 0% 0%; } 50% { background-position: 100% 100%; } 100% { background-position: 0% 0%; } }
+
+        /* Card Content */
+        .q-card-content { position: relative; z-index: 5; pointer-events: none; }
+        .q-chip { width: 45px; height: 34px; background: linear-gradient(135deg, #eab308, #a16207); border-radius: 6px; margin-bottom: 16px; position: relative; box-shadow: inset 0 1px 4px rgba(255,255,255,0.4); }
+        .q-title h2 { font-size: 20px; font-weight: 700; margin-bottom: 2px; }
+        .q-title p { font-size: 11px; opacity: 0.7; letter-spacing: 0.5px; text-transform: uppercase; }
+        .q-footer { display: flex; justify-content: space-between; align-items: flex-end; }
+        .q-number { font-family: monospace; font-size: 15px; letter-spacing: 2px; opacity: 0.9; }
+        
+        /* MOBILE HUD */
+        .q-hud {
+            position: fixed; 
+            bottom: var(--hud-bottom); 
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            padding: 8px;
+            border-radius: 100px;
+            border: 1px solid rgba(255,255,255,0.1);
+            display: flex; 
+            gap: 8px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+            z-index: 2000;
+            /* Scrollable on very small screens */
+            max-width: 90vw;
+            overflow-x: auto;
+            white-space: nowrap;
+        }
+
+        /* Hide scrollbar */
+        .q-hud::-webkit-scrollbar { display: none; }
+
+        .q-btn {
+            background: rgba(255,255,255,0.05); 
+            border: none; color: white;
+            font-family: system-ui, sans-serif; 
+            font-size: 12px; font-weight: 600;
+            cursor: pointer; 
+            padding: 12px 20px; /* Larger touch target */
+            border-radius: 20px;
+            transition: all 0.2s;
+            flex-shrink: 0;
+        }
+        .q-btn:active { transform: scale(0.95); }
+        .q-btn.active { background: var(--q-primary); color: white; }
+
+        /* AUDIO BUTTON */
+        .audio-toggle {
+            position: fixed; top: 20px; right: 20px;
+            width: 48px; height: 48px; /* Larger for touch */
+            border-radius: 50%;
+            background: rgba(255,255,255,0.1);
+            backdrop-filter: blur(10px);
+            display: flex; align-items: center; justify-content: center;
+            z-index: 3000;
+            font-size: 22px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .audio-toggle:active { transform: scale(0.9); background: rgba(255,255,255,0.2); }
+        .audio-toggle.muted { opacity: 0.6; }
+
+    </style>
+</head>
+<body>
+
+    <canvas id="render-layer-bg"></canvas>
+    <div id="physics-container"></div>
+
+    <div class="audio-toggle muted" id="audio-btn" onclick="AudioSys.toggle()">🔇</div>
+
+    <!-- LOFI Source -->
+    <audio id="bgm" loop>
+        <source src="https://cdn.pixabay.com/download/audio/2022/05/27/audio_1808fbf07a.mp3?filename=lofi-study-112191.mp3" type="audio/mpeg">
+    </audio>
+
+    <div class="q-hud">
+        <button class="q-btn" onclick="QuantumEngine.spawn()">+ CARD</button>
+        <button class="q-btn active" id="btn-grav" onclick="QuantumEngine.toggleGravity()">GRAVITY</button>
+        <button class="q-btn" onclick="QuantumEngine.explode()">EXPLODE</button>
+        <button class="q-btn" onclick="QuantumEngine.reset()">RESET</button>
+    </div>
+
+<script>
+/**
+ * ==========================================================================================
+ *  QUANTUM ENTERPRISE ENGINE v11.0 (Mobile Optimized)
+ * ==========================================================================================
+ */
+
+// ------------------------------------------------------------------
+// SECTION 0: AUDIO SYSTEM
+// ------------------------------------------------------------------
+const AudioSys = {
+    ctx: null, masterGain: null, enabled: false,
+    bgmEl: document.getElementById('bgm'),
+    btn: document.getElementById('audio-btn'),
+
+    init() {
+        if (!this.ctx) {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioContext();
+            this.masterGain = this.ctx.createGain();
+            this.masterGain.gain.value = 0.3;
+            this.masterGain.connect(this.ctx.destination);
+        }
+    },
+
+    toggle() {
+        this.init();
+        this.enabled = !this.enabled;
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+        
+        if (this.enabled) {
+            this.bgmEl.volume = 0.2;
+            this.bgmEl.play().catch(() => {});
+            this.btn.textContent = '🔊';
+            this.btn.classList.remove('muted');
+            this.btn.style.boxShadow = "0 0 15px #6366f1";
+            this.sfx('startup');
+        } else {
+            this.bgmEl.pause();
+            this.btn.textContent = '🔇';
+            this.btn.classList.add('muted');
+            this.btn.style.boxShadow = "none";
+        }
+    },
+
+    sfx(type) {
+        if (!this.enabled || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.connect(gain); gain.connect(this.masterGain);
+
+        if(type === 'spawn') {
+            osc.frequency.setValueAtTime(800, now);
+            osc.frequency.exponentialRampToValueAtTime(1200, now + 0.1);
+            gain.gain.setValueAtTime(0.1, now);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+            osc.start(now); osc.stop(now + 0.2);
+        } else if (type === 'collision') {
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(100, now);
+            osc.frequency.exponentialRampToValueAtTime(50, now + 0.1);
+            gain.gain.setValueAtTime(0.03, now);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+            osc.start(now); osc.stop(now + 0.1);
+        }
+    }
+};
+
+// ------------------------------------------------------------------
+// SECTION 1: CORE MATH
+// ------------------------------------------------------------------
+const MathQ = {
+    lerp: (s, e, a) => (1 - a) * s + a * e,
+    clamp: (v, min, max) => Math.min(Math.max(v, min), max),
+    rand: (min, max) => Math.random() * (max - min) + min,
+    randItem: (arr) => arr[Math.floor(Math.random() * arr.length)]
+};
+
+class Vec2 {
+    constructor(x=0, y=0) { this.x=x; this.y=y; }
+    add(v) { this.x+=v.x; this.y+=v.y; return this; }
+    sub(v) { this.x-=v.x; this.y-=v.y; return this; }
+    mult(n) { this.x*=n; this.y*=n; return this; }
+    div(n) { if(n!==0){this.x/=n; this.y/=n;} return this; }
+    mag() { return Math.sqrt(this.x**2 + this.y**2); }
+    dist(v) { return Math.sqrt((this.x-v.x)**2 + (this.y-v.y)**2); }
+    copy(v) { this.x=v.x; this.y=v.y; return this; }
+    clone() { return new Vec2(this.x, this.y); }
+    static sub(v1, v2) { return new Vec2(v1.x-v2.x, v1.y-v2.y); }
+}
+
+// ------------------------------------------------------------------
+// SECTION 2: MOBILE CONFIGURATION
+// ------------------------------------------------------------------
+const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth < 768;
+
+const Config = {
+    Physics: {
+        gravity: new Vec2(0, isMobile ? 0.6 : 0.4), // Stronger gravity on mobile for snap
+        friction: isMobile ? 0.92 : 0.94,          // Higher friction on mobile
+        bounce: 0.6
+    },
+    Themes: [
+        { name: 'Quantum Blue', primary: '#6366f1', grad: 'linear-gradient(135deg, rgba(99,102,241,0.15), rgba(99,102,241,0.0))' },
+        { name: 'Plasma Pink', primary: '#d946ef', grad: 'linear-gradient(135deg, rgba(217,70,239,0.15), rgba(217,70,239,0.0))' },
+        { name: 'Cyber Teal', primary: '#06b6d4', grad: 'linear-gradient(135deg, rgba(6,182,212,0.15), rgba(6,182,212,0.0))' }
+    ]
+};
+
+// ------------------------------------------------------------------
+// SECTION 3: PHYSICS ENTITY
+// ------------------------------------------------------------------
+class PhysicsEntity {
+    constructor(x, y) {
+        this.pos = new Vec2(x, y);
+        this.oldPos = new Vec2(x, y);
+        this.vel = new Vec2(0, 0);
+        this.acc = new Vec2(0, 0);
+        
+        // Auto-detect size from CSS variable
+        const compStyle = getComputedStyle(document.documentElement);
+        // Helper to parse pixel values
+        const parsePx = (val) => {
+            if(val.includes('vw')) return (parseFloat(val) / 100) * window.innerWidth;
+            return parseFloat(val);
+        }
+        
+        this.width = parsePx(compStyle.getPropertyValue('--card-w').trim()) || 300;
+        this.height = parsePx(compStyle.getPropertyValue('--card-h').trim()) || 200;
+        
+        this.isDragging = false;
+        this.dragOffset = new Vec2(0, 0);
+        this.rotation = { x:0, y:0 };
+        this.theme = MathQ.randItem(Config.Themes);
+        this.initDOM();
+    }
+
+    initDOM() {
+        this.element = document.createElement('div');
+        this.element.className = 'q-entity-card';
+        this.element.style.background = this.theme.grad;
+        
+        const num = Math.floor(1000 + Math.random() * 9000);
+        this.element.innerHTML = `
+            <div class="q-hologram"></div>
+            <div class="q-glare"></div>
+            <div class="q-card-content">
+                <div class="q-chip"></div>
+                <div class="q-title">
+                    <h2 style="color:${this.theme.primary}">${this.theme.name}</h2>
+                    <p>Verified Entity</p>
+                </div>
+            </div>
+            <div class="q-card-content q-footer">
+                <span class="q-number">**** ${num}</span>
+                <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5">
+                    <circle cx="12" cy="12" r="10" stroke-opacity="0.5" />
+                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" stroke-opacity="0.5"/>
+                </svg>
+            </div>
+        `;
+
+        // Unified Event Listeners (Mouse & Touch)
+        const start = (e) => QuantumEngine.startDrag(this, e);
+        this.element.addEventListener('mousedown', start);
+        this.element.addEventListener('touchstart', start, { passive: false });
+        
+        document.getElementById('physics-container').appendChild(this.element);
+        this.updateTransform();
+        AudioSys.sfx('spawn');
+    }
+
+    applyForce(f) { this.acc.add(f); }
+
+    update() {
+        if (this.isDragging) {
+            const tx = QuantumEngine.input.x - this.dragOffset.x;
+            const ty = QuantumEngine.input.y - this.dragOffset.y;
+            this.pos.x = MathQ.lerp(this.pos.x, tx, 0.25); // Snappier drag on mobile
+            this.pos.y = MathQ.lerp(this.pos.y, ty, 0.25);
+            this.vel.x = (this.pos.x - this.oldPos.x);
+            this.vel.y = (this.pos.y - this.oldPos.y);
+            this.oldPos.copy(this.pos);
+            
+            this.rotation.x = MathQ.lerp(this.rotation.x, MathQ.clamp(this.vel.y * -2, -20, 20), 0.2);
+            this.rotation.y = MathQ.lerp(this.rotation.y, MathQ.clamp(this.vel.x * 2, -20, 20), 0.2);
+            return;
+        }
+
+        this.oldPos.copy(this.pos);
+        this.vel.add(this.acc);
+        this.vel.mult(Config.Physics.friction);
+        this.pos.add(this.vel);
+        this.acc.mult(0);
+        this.checkBounds();
+        
+        this.rotation.x = MathQ.lerp(this.rotation.x, this.vel.y * -0.5, 0.1);
+        this.rotation.y = MathQ.lerp(this.rotation.y, this.vel.x * 0.5, 0.1);
+    }
+
+    checkBounds() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const b = Config.Physics.bounce;
+        
+        if (this.pos.y + this.height/2 > h) {
+            this.pos.y = h - this.height/2; this.vel.y *= -b;
+            if(Math.abs(this.vel.y) > 3) AudioSys.sfx('collision');
+        }
+        if (this.pos.y - this.height/2 < 0) {
+            this.pos.y = this.height/2; this.vel.y *= -b;
+        }
+        if (this.pos.x + this.width/2 > w) {
+            this.pos.x = w - this.width/2; this.vel.x *= -b;
+            if(Math.abs(this.vel.x) > 3) AudioSys.sfx('collision');
+        }
+        if (this.pos.x - this.width/2 < 0) {
+            this.pos.x = this.width/2; this.vel.x *= -b;
+        }
+    }
+
+    updateTransform() {
+        const s = this.isDragging ? 1.05 : 1.0;
+        this.element.style.transform = `translate3d(${this.pos.x - this.width/2}px, ${this.pos.y - this.height/2}px, 0) rotateX(${this.rotation.x}deg) rotateY(${this.rotation.y}deg) scale(${s})`;
+        
+        // Glare logic (simplified for mobile perf)
+        if (!isMobile) {
+            const rx = QuantumEngine.input.x - (this.pos.x - this.width/2);
+            const ry = QuantumEngine.input.y - (this.pos.y - this.height/2);
+            this.element.style.setProperty('--mouse-x', `${rx}px`);
+            this.element.style.setProperty('--mouse-y', `${ry}px`);
+        }
+    }
+}
+
+// ------------------------------------------------------------------
+// SECTION 4: ENGINE CONTROLLER
+// ------------------------------------------------------------------
+const QuantumEngine = {
+    entities: [],
+    input: new Vec2(window.innerWidth/2, window.innerHeight/2),
+    gravity: true,
+
+    init() {
+        // Initial Spawns
+        this.spawn(window.innerWidth/2, window.innerHeight/3);
+        
+        // Events
+        const move = (e) => {
+            // Prevent scroll on mobile if dragging logic active
+            // e.preventDefault(); // Optional: can be aggressive
+            const x = e.touches ? e.touches[0].clientX : e.clientX;
+            const y = e.touches ? e.touches[0].clientY : e.clientY;
+            this.input.x = x; this.input.y = y;
+        };
+
+        window.addEventListener('mousemove', move);
+        window.addEventListener('touchmove', move, { passive: false });
+        
+        window.addEventListener('mouseup', () => this.endDrag());
+        window.addEventListener('touchend', () => this.endDrag());
+
+        // Handle Resize
+        window.addEventListener('resize', () => {
+             // Re-calc boundaries is implicit in update loop
+        });
+
+        this.loop();
+    },
+
+    spawn(x, y) {
+        // Stagger spawn for mobile performance/visuals
+        if(this.entities.length > 5 && isMobile) return; // Cap entities on mobile
+        this.entities.push(new PhysicsEntity(x || window.innerWidth/2, y || window.innerHeight/3));
+    },
+
+    startDrag(ent, e) {
+        if(e.cancelable) e.preventDefault(); // Stop scrolling!
+        ent.isDragging = true;
+        ent.vel.mult(0);
+        
+        const cx = e.touches ? e.touches[0].clientX : e.clientX;
+        const cy = e.touches ? e.touches[0].clientY : e.clientY;
+        
+        ent.dragOffset.x = cx - ent.pos.x;
+        ent.dragOffset.y = cy - ent.pos.y;
+        
+        // Z-Index trick
+        ent.element.style.zIndex = 100;
+        AudioSys.sfx('spawn');
+    },
+
+    endDrag() {
+        this.entities.forEach(e => {
+            if(e.isDragging) {
+                e.isDragging = false;
+                e.element.style.zIndex = 10;
+            }
+        });
+    },
+
+    toggleGravity() {
+        this.gravity = !this.gravity;
+        document.getElementById('btn-grav').classList.toggle('active');
+        if(!this.gravity) this.entities.forEach(e => {
+            e.vel.x = MathQ.rand(-2,2); e.vel.y = MathQ.rand(-2,2);
+        });
+    },
+
+    explode() {
+        const cx = window.innerWidth/2; const cy = window.innerHeight/2;
+        this.entities.forEach(e => {
+            const dir = Vec2.sub(e.pos, {x:cx, y:cy});
+            const mag = dir.mag();
+            if(mag > 0.1) dir.div(mag);
+            e.vel.add(dir.mult(isMobile ? 25 : 35));
+        });
+        AudioSys.sfx('collision');
+    },
+
+    reset() {
+        this.entities.forEach(e => e.element.remove());
+        this.entities = [];
+        this.spawn();
+    },
+
+    loop() {
+        // Physics Loop
+        for (let i = 0; i < this.entities.length; i++) {
+            let e = this.entities[i];
+            
+            // Gravity
+            if(this.gravity && !e.isDragging) e.applyForce(Config.Physics.gravity);
+            
+            // Integrate
+            e.update();
+            e.updateTransform();
+
+            // Cheap Collision
+            for (let j = i + 1; j < this.entities.length; j++) {
+                let other = this.entities[j];
+                let dist = e.pos.dist(other.pos);
+                // Approx radius based on average of width/height
+                let minDist = (e.width + e.height)/3; // rough approximation
+                
+                if (dist < minDist) {
+                    let normal = Vec2.sub(other.pos, e.pos);
+                    let len = normal.mag();
+                    if(len > 0) normal.div(len);
+                    
+                    let push = (minDist - dist) * 0.1;
+                    if(!e.isDragging) e.pos.sub(normal.clone().mult(push));
+                    if(!other.isDragging) other.pos.add(normal.clone().mult(push));
+                }
+            }
+        }
+        requestAnimationFrame(() => this.loop());
+    }
+};
+
+window.onload = () => QuantumEngine.init();
+
+</script>
+
+<!-- ==========================================================================================
+     INJECTED UPGRADE: VISUAL FX ENGINE (THE 100000x BOOST)
+     ========================================================================================== -->
+<style>
+    /* Cinematic Grain Overlay */
+    .cinematic-grain {
+        position: fixed; inset: 0; pointer-events: none; z-index: 9999;
+        background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.05'/%3E%3C/svg%3E");
+        mix-blend-mode: overlay; opacity: 0.6;
+    }
+    /* Cursor Glow */
+    .cursor-glow {
+        position: fixed; width: 400px; height: 400px;
+        background: radial-gradient(circle, rgba(99,102,241,0.15) 0%, transparent 70%);
+        transform: translate(-50%, -50%); pointer-events: none; z-index: 1;
+        mix-blend-mode: screen; transition: opacity 0.3s;
+    }
+</style>
+
+<div class="cinematic-grain"></div>
+<div id="cursor-glow" class="cursor-glow"></div>
+
+<script>
+/**
+ * QUANTUM VFX SUBSYSTEM
+ * Injects into the existing render loop via the canvas
+ */
+(function() {
+    const canvas = document.getElementById('render-layer-bg');
+    const ctx = canvas.getContext('2d');
+    const glow = document.getElementById('cursor-glow');
+    let width, height;
+    
+    // Particles
+    const particles = [];
+    const PARTICLE_COUNT = isMobile ? 40 : 100; // Optimize for mobile
+    
+    class Particle {
+        constructor() {
+            this.pos = new Vec2(Math.random() * width, Math.random() * height);
+            this.vel = new Vec2(Math.random() - 0.5, Math.random() - 0.5).mult(0.5);
+            this.size = Math.random() * 2;
+            this.alpha = Math.random() * 0.5 + 0.1;
+        }
+        update() {
+            this.pos.add(this.vel);
+            if(this.pos.x < 0 || this.pos.x > width) this.vel.x *= -1;
+            if(this.pos.y < 0 || this.pos.y > height) this.vel.y *= -1;
+        }
+        draw(ctx) {
+            ctx.fillStyle = `rgba(255, 255, 255, ${this.alpha})`;
+            ctx.beginPath();
+            ctx.arc(this.pos.x, this.pos.y, this.size, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    function resize() {
+        width = canvas.width = window.innerWidth;
+        height = canvas.height = window.innerHeight;
+    }
+
+    function initVFX() {
+        resize();
+        window.addEventListener('resize', resize);
+        for(let i=0; i<PARTICLE_COUNT; i++) particles.push(new Particle());
+        loopVFX();
+    }
+
+    // Dynamic Connections Logic
+    function drawConnections() {
+        // Connect Particles
+        ctx.strokeStyle = 'rgba(99, 102, 241, 0.05)';
+        ctx.lineWidth = 1;
+        for(let i=0; i<particles.length; i++) {
+            for(let j=i+1; j<particles.length; j++) {
+                const d = particles[i].pos.dist(particles[j].pos);
+                if(d < 100) {
+                    ctx.beginPath();
+                    ctx.moveTo(particles[i].pos.x, particles[i].pos.y);
+                    ctx.lineTo(particles[j].pos.x, particles[j].pos.y);
+                    ctx.stroke();
+                }
+            }
+        }
+
+        // Connect Entites to each other (Quantum Entanglement Visual)
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+        ctx.setLineDash([5, 15]); // Dashed quantum lines
+        const ents = QuantumEngine.entities;
+        for(let i=0; i<ents.length; i++) {
+            const e1 = ents[i];
+            
+            // Connect to mouse/input
+            const distInput = e1.pos.dist(QuantumEngine.input);
+            if(distInput < 300) {
+                 ctx.beginPath();
+                 ctx.moveTo(e1.pos.x, e1.pos.y);
+                 ctx.lineTo(QuantumEngine.input.x, QuantumEngine.input.y);
+                 ctx.stroke();
+            }
+
+            // Connect to other cards
+            for(let j=i+1; j<ents.length; j++) {
+                const e2 = ents[j];
+                const d = e1.pos.dist(e2.pos);
+                if(d < 400) {
+                    // Draw line
+                    ctx.beginPath();
+                    ctx.moveTo(e1.pos.x, e1.pos.y);
+                    ctx.lineTo(e2.pos.x, e2.pos.y);
+                    ctx.stroke();
+                }
+            }
+        }
+        ctx.setLineDash([]);
+    }
+
+    function loopVFX() {
+        ctx.clearRect(0, 0, width, height);
+        
+        // 1. Update & Draw Background Particles
+        particles.forEach(p => {
+            p.update();
+            p.draw(ctx);
+        });
+
+        // 2. Draw Quantum Connections
+        drawConnections();
+
+        // 3. Update Cursor Glow Position
+        glow.style.left = QuantumEngine.input.x + 'px';
+        glow.style.top = QuantumEngine.input.y + 'px';
+
+        requestAnimationFrame(loopVFX);
+    }
+
+    // Boot VFX
+    initVFX();
+})();
+
+
+
+
+const GyroControl = {
+        active: false,
+        permissionGranted: false,
+        
+        init() {
+            // Check if we are on a device that supports orientation
+            if (window.DeviceOrientationEvent) {
+                // iOS 13+ requires permission request on user interaction
+                document.body.addEventListener('click', this.requestPermission.bind(this), { once: true });
+                document.body.addEventListener('touchstart', this.requestPermission.bind(this), { once: true });
+                
+                // For non-iOS or older devices that don't need explicit permission
+                window.addEventListener('deviceorientation', this.handleOrientation.bind(this));
+            }
+        },
+
+        requestPermission() {
+            if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+                DeviceOrientationEvent.requestPermission()
+                    .then(permissionState => {
+                        if (permissionState === 'granted') {
+                            this.permissionGranted = true;
+                            window.addEventListener('deviceorientation', this.handleOrientation.bind(this));
+                        }
+                    })
+                    .catch(console.error);
+            } else {
+                this.permissionGranted = true;
+            }
+        },
+
+        handleOrientation(event) {
+            // Only apply if Gravity is enabled in the main engine
+            if (!QuantumEngine.gravity) return;
+
+            // Beta: Front/Back tilt (-180 to 180). 90 is upright.
+            // Gamma: Left/Right tilt (-90 to 90).
+            let x = event.gamma; 
+            let y = event.beta; 
+
+            // Handle "Upright" vs "Flat on table" transitions
+            if (!x && !y) return;
+
+            // Calibration (approximate for holding phone upright)
+            // We clamp values to prevent physics glitching at extreme angles
+            const gravityX = MathQ.clamp(x / 45, -1.5, 1.5);
+            // Subtract 45deg from beta to make holding it comfortably (45deg angle) the neutral point, 
+            // or 90 for vertical. Let's assume vertical is standard gravity.
+            const gravityY = MathQ.clamp((y - 45) / 45, -1.5, 1.5); 
+
+            // Directly inject into the existing Config object from the main script
+            // Increasing the multiplier makes it feel more responsive
+            Config.Physics.gravity.x = gravityX * 0.8;
+            Config.Physics.gravity.y = gravityY * 0.8;
+        }
+    };
+
+    /**
+     * MODULE: Mobile Gestures & Interaction
+     * Double tap to explode, tap ripples
+     */
+    const MobileGestures = {
+        lastTap: 0,
+        
+        init() {
+            // Double Tap Detection
+            document.addEventListener('touchend', (e) => {
+                const currentTime = new Date().getTime();
+                const tapLength = currentTime - this.lastTap;
+                
+                if (tapLength < 300 && tapLength > 0) {
+                    // Double Tap detected
+                    QuantumEngine.explode();
+                    // Add a massive visual pulse
+                    VisualFX.createShockwave(e.changedTouches[0].clientX, e.changedTouches[0].clientY, true);
+                    e.preventDefault();
+                }
+                this.lastTap = currentTime;
+            });
+
+            // Single Tap/Click Ripple
+            document.addEventListener('mousedown', (e) => VisualFX.createShockwave(e.clientX, e.clientY));
+            document.addEventListener('touchstart', (e) => VisualFX.createShockwave(e.touches[0].clientX, e.touches[0].clientY));
+        }
+    };
+
+    /**
+     * MODULE: Visual FX Expansion
+     * Adds Shockwaves to the canvas layer
+     */
+    const VisualFX = {
+        waves: [],
+        ctx: document.getElementById('render-layer-bg').getContext('2d'),
+        
+        createShockwave(x, y, big = false) {
+            this.waves.push({
+                x: x, y: y,
+                radius: 0,
+                maxRadius: big ? 500 : 150,
+                alpha: 1,
+                speed: big ? 15 : 5,
+                color: MathQ.randItem(Config.Themes).primary // Use existing themes
+            });
+        },
+
+        update() {
+            // Hook into existing requestAnimationFrame via a new loop or just run independently
+            // To ensure we don't conflict, we run our own small loop for effects
+            if(this.waves.length > 0) {
+                this.waves.forEach((wave, index) => {
+                    wave.radius += wave.speed;
+                    wave.alpha -= 0.02;
+                    
+                    this.ctx.beginPath();
+                    this.ctx.arc(wave.x, wave.y, wave.radius, 0, Math.PI * 2);
+                    this.ctx.strokeStyle = wave.color;
+                    this.ctx.globalAlpha = Math.max(0, wave.alpha);
+                    this.ctx.lineWidth = 2;
+                    this.ctx.stroke();
+                    this.ctx.globalAlpha = 1;
+
+                    if (wave.alpha <= 0) this.waves.splice(index, 1);
+                });
+            }
+            requestAnimationFrame(this.update.bind(this));
+        }
+    };
+
+    /**
+     * MODULE: Mobile Optimizer
+     * Adjusts physics parameters if mobile is detected
+     */
+    const MobileOptimizer = {
+        init() {
+            // The main script has an 'isMobile' check, but let's enforce better defaults
+            if (window.innerWidth < 768) {
+                // Make HUD bigger
+                document.documentElement.style.setProperty('--hud-bottom', '40px');
+                // Force enabling the Gyro
+                GyroControl.init();
+                // Add a visual hint
+                this.addGyroHint();
+            }
+            MobileGestures.init();
+            VisualFX.update();
+        },
+
+        addGyroHint() {
+            const hint = document.createElement('div');
+            hint.innerHTML = '📱 TILT TO CONTROL GRAVITY';
+            hint.style.cssText = `
+                position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+                color: rgba(255,255,255,0.4); font-size: 10px; font-weight: 600;
+                letter-spacing: 1px; pointer-events: none; z-index: 5000;
+                font-family: system-ui; text-transform: uppercase;
+                animation: fadeOut 5s forwards 3s;
+            `;
+            document.body.appendChild(hint);
+            
+            const style = document.createElement('style');
+            style.innerHTML = `@keyframes fadeOut { to { opacity: 0; } }`;
+            document.head.appendChild(style);
+        }
+    };
+
+    // Initialize all new modules
+    MobileOptimizer.init();
+    GyroControl.init();
+
+
+</script>
+</body>
+</html>
